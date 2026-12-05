@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import es.c0n1j.blocfone.contacts.ContactCandidate
+import es.c0n1j.blocfone.data.BlockedCallHistoryRepository
+import es.c0n1j.blocfone.domain.BlockedCallEntry
+import es.c0n1j.blocfone.domain.BlockedCallHistoryPolicy
 import es.c0n1j.blocfone.contacts.ContactSyncCoordinator
 import es.c0n1j.blocfone.contacts.ContactSyncState
 import es.c0n1j.blocfone.contacts.ContactsDataSource
@@ -16,10 +19,12 @@ import es.c0n1j.blocfone.data.SettingsReadState
 import es.c0n1j.blocfone.domain.BlockingMode
 import es.c0n1j.blocfone.domain.ScreeningRules
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -32,7 +37,12 @@ data class BlocFoneUiState(
     val settingsError: String? = null,
     val error: String? = null,
     val picker: ContactPickerState = ContactPickerState.Hidden,
-)
+    val blockedHistory: List<BlockedCallEntry> = emptyList(),
+    /** Contact display names keyed by number; empty without contacts permission. */
+    val historyNames: Map<String, String> = emptyMap(),
+) {
+    val unreadHistoryCount: Int get() = BlockedCallHistoryPolicy.unreadCount(blockedHistory)
+}
 
 sealed interface ContactPickerState {
     data object Hidden : ContactPickerState
@@ -45,16 +55,30 @@ class BlocFoneViewModel(
     private val repository: SettingsRepository,
     private val contactsDataSource: ContactsDataSource,
     private val contactSyncCoordinator: ContactSyncCoordinator,
+    private val historyRepository: BlockedCallHistoryRepository,
 ) : ViewModel() {
     private val picker = MutableStateFlow<ContactPickerState>(ContactPickerState.Hidden)
     private val operationError = MutableStateFlow<String?>(null)
+    private val contactsGranted = MutableStateFlow(false)
+
+    // Names are resolved for display only and never written to the history file.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val historyNames = combine(historyRepository.entries, contactsGranted) { history, granted ->
+        if (granted) history.mapNotNullTo(mutableSetOf()) { it.number } else emptySet()
+    }.mapLatest { numbers ->
+        if (numbers.isEmpty()) emptyMap() else runCatching { contactsDataSource.displayNamesFor(numbers) }
+            .getOrDefault(emptyMap())
+    }
+
+    private val history = combine(historyRepository.entries, historyNames) { entries, names -> entries to names }
 
     val state: StateFlow<BlocFoneUiState> = combine(
         repository.settings,
         contactSyncCoordinator.state,
         picker,
         operationError,
-    ) { settingsState, syncState, pickerState, error ->
+        history,
+    ) { settingsState, syncState, pickerState, error, (entries, names) ->
         val snapshot = settingsState.lastValid
         BlocFoneUiState(
             rules = snapshot?.rules ?: ScreeningRules(),
@@ -65,6 +89,8 @@ class BlocFoneViewModel(
             settingsError = (settingsState as? SettingsReadState.Error)?.cause?.displayMessage(),
             error = error,
             picker = pickerState,
+            blockedHistory = entries,
+            historyNames = names,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BlocFoneUiState())
 
@@ -73,6 +99,7 @@ class BlocFoneViewModel(
     fun setMode(mode: BlockingMode) = update { repository.setMode(mode) }
 
     fun onContactsPermissionChanged(granted: Boolean) {
+        contactsGranted.value = granted
         contactSyncCoordinator.onPermissionChanged()
         if (granted) retrySync()
     }
@@ -81,6 +108,14 @@ class BlocFoneViewModel(
         operationError.value = null
         contactSyncCoordinator.requestSync()
     }
+
+    fun pruneHistory() = historyRepository.prune()
+
+    fun clearHistory() = historyRepository.clear()
+
+    fun markHistoryEntryRead(id: String) = historyRepository.markRead(id)
+
+    fun deleteHistoryEntry(id: String) = historyRepository.delete(id)
 
     fun retrySettingsRead() {
         repository.retrySettingsRead()
@@ -167,8 +202,11 @@ class BlocFoneViewModel(
             repository: SettingsRepository,
             contactsDataSource: ContactsDataSource,
             contactSyncCoordinator: ContactSyncCoordinator,
+            historyRepository: BlockedCallHistoryRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { BlocFoneViewModel(repository, contactsDataSource, contactSyncCoordinator) }
+            initializer {
+                BlocFoneViewModel(repository, contactsDataSource, contactSyncCoordinator, historyRepository)
+            }
         }
     }
 }

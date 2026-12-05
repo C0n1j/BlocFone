@@ -1,6 +1,8 @@
 package es.c0n1j.blocfone.contacts
 
 import android.content.ContentResolver
+import android.net.Uri
+import android.provider.ContactsContract.PhoneLookup
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
 import es.c0n1j.blocfone.data.ContactContribution
@@ -23,6 +25,9 @@ interface ContactsDataSource {
     suspend fun listContacts(query: String): List<ContactCandidate>
 
     suspend fun resolveAll(refs: Set<ContactRef>): SyncSnapshot
+
+    /** Maps each number that belongs to a saved contact to its display name. */
+    suspend fun displayNamesFor(numbers: Set<String>): Map<String, String>
 }
 
 class AndroidContactsDataSource(
@@ -67,6 +72,21 @@ class AndroidContactsDataSource(
                 )
             },
         )
+    }
+
+    override suspend fun displayNamesFor(numbers: Set<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        numbers.mapNotNull { number ->
+            runCatching { lookupDisplayName(number) }.getOrNull()?.let { number to it }
+        }.toMap()
+    }
+
+    private fun lookupDisplayName(number: String): String? {
+        val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        val cursor = contentResolver.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)
+            ?: return null
+        return cursor.use {
+            if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null
+        }
     }
 
     private fun resolveContact(ref: ContactRef): ContactRef? {

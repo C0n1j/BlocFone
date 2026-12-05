@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +84,7 @@ fun BlocFoneScreen(
     onRemoveManual: (String) -> Unit,
     onRetrySync: () -> Unit,
     onRetrySettingsRead: () -> Unit,
+    onOpenHistory: () -> Unit,
 ) {
     var showContactsDisclosure by rememberSaveable { mutableStateOf(false) }
     val requestContactsWithDisclosure = { showContactsDisclosure = true }
@@ -89,18 +97,21 @@ fun BlocFoneScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.app_tagline),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.app_tagline),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HistoryBell(unreadCount = state.unreadHistoryCount, onClick = onOpenHistory)
             }
             if (state.isLoading) StateMessage(R.string.settings_loading)
             state.settingsError?.let { error ->
@@ -477,6 +488,24 @@ private fun ContactPickerResults(
 }
 
 @Composable
+private fun HistoryBell(unreadCount: Int, onClick: () -> Unit) {
+    val description = if (unreadCount > 0) {
+        pluralStringResource(R.plurals.history_open_unread, unreadCount, unreadCount)
+    } else {
+        stringResource(R.string.history_open)
+    }
+    IconButton(onClick = onClick) {
+        BadgedBox(
+            badge = {
+                if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+            },
+        ) {
+            Icon(Icons.Default.Notifications, contentDescription = description)
+        }
+    }
+}
+
+@Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -515,6 +544,6 @@ private fun BlocFoneScreenPreview() = BlocFoneTheme {
         onAddSelected = { _, _ -> }, onRemoveSelected = {},
         onOpenContactPicker = {}, onDismissContactPicker = {}, onContactQueryChange = {}, onContactSelected = {},
         onRemoveContact = {}, onAddManual = { _, _ -> }, onRemoveManual = {}, onRetrySync = {},
-        onRetrySettingsRead = {},
+        onRetrySettingsRead = {}, onOpenHistory = {},
     )
 }

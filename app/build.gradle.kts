@@ -14,8 +14,8 @@ android {
         applicationId = "es.c0n1j.blocfone"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3.0"
+        versionCode = 8
+        versionName = "1.3.1"
 
     }
 
@@ -62,4 +62,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // android.jar ships org.json as a stub that throws in local JVM tests.
+    testImplementation("org.json:json:20240303")
 }

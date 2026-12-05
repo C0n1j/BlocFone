@@ -66,6 +66,23 @@
     <string name="tile_label">BlocFone</string>
     <string name="tile_blocking_active">Bloqueo activo</string>
     <string name="tile_blocking_paused">Bloqueo pausado</string>
+    <string name="history_title">Llamadas bloqueadas recientes</string>
+    <string name="history_description">Se guardan solo en este teléfono durante 7 días, con un máximo de 100 llamadas.</string>
+    <string name="history_empty">No se ha bloqueado ninguna llamada recientemente.</string>
+    <string name="history_hidden_number">Número oculto</string>
+    <string name="history_clear">Borrar todo</string>
+    <string name="history_open">Abrir historial de llamadas bloqueadas</string>
+    <plurals name="history_open_unread">
+        <item quantity="one">Abrir historial: %1$d llamada bloqueada sin leer</item>
+        <item quantity="other">Abrir historial: %1$d llamadas bloqueadas sin leer</item>
+    </plurals>
+    <string name="history_swipe_hint">Desliza a la derecha para marcar como leída o a la izquierda para eliminar.</string>
+    <string name="history_mark_read">Marcar como leída</string>
+    <string name="history_delete_entry">Eliminar registro</string>
+    <string name="history_clear_confirm_title">¿Borrar todo el historial?</string>
+    <string name="history_clear_confirm_body">Se eliminarán todas las llamadas bloqueadas guardadas. Esta acción no se puede deshacer.</string>
+    <string name="back">Volver</string>
+    <string name="cancel">Cancelar</string>
     <string name="blocking_level_title">Nivel de bloqueo</string>
     <string name="blocking_level_description">Elige qué llamadas bloquear. Este cambio no activa el bloqueo.</string>
 </resources>

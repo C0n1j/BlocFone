@@ -5,6 +5,8 @@ import android.telecom.CallScreeningService
 import android.os.Handler
 import android.os.HandlerThread
 import es.c0n1j.blocfone.contacts.ContactLookup
+import es.c0n1j.blocfone.data.BlockedCallHistoryRepository
+import es.c0n1j.blocfone.domain.BlockedCallEntry
 import es.c0n1j.blocfone.data.SettingsRepository
 import es.c0n1j.blocfone.domain.BlockingMode
 import es.c0n1j.blocfone.domain.CallRuleEvaluator
@@ -41,15 +43,22 @@ class BlocFoneCallScreeningService : CallScreeningService() {
 
                 val job = serviceScope.launch {
                     try {
-                        val response = try {
+                        val evaluation = try {
                             evaluateCall(callDetails)
                         } catch (_: CancellationException) {
                             if (!serviceJob.isActive) return@launch
-                            pendingCall.allowResponse
+                            Evaluation(pendingCall.allowResponse, null)
                         } catch (_: Throwable) {
-                            pendingCall.allowResponse
+                            Evaluation(pendingCall.allowResponse, null)
                         }
-                        runCatching { pendingCall.respondOnce(response) }
+                        val delivered = runCatching { pendingCall.respondOnce(evaluation.response) }
+                            .getOrDefault(false)
+                        // History is written only after Android has the answer and never affects it.
+                        if (delivered) {
+                            evaluation.blocked?.let { entry ->
+                                runCatching { BlockedCallHistoryRepository.getInstance(applicationContext).record(entry) }
+                            }
+                        }
                     } finally {
                         pendingCall.cleanup()
                     }
@@ -65,13 +74,14 @@ class BlocFoneCallScreeningService : CallScreeningService() {
         }
     }
 
-    private suspend fun evaluateCall(callDetails: Call.Details): CallResponse {
-        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
-            return CallResponse.Builder().build()
-        }
+    private class Evaluation(val response: CallResponse, val blocked: BlockedCallEntry?)
+
+    private suspend fun evaluateCall(callDetails: Call.Details): Evaluation {
+        val allow = Evaluation(CallResponse.Builder().build(), null)
+        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) return allow
 
         val rules = SettingsRepository(applicationContext).snapshot()
-        if (!rules.isBlockingEnabled) return CallResponse.Builder().build()
+        if (!rules.isBlockingEnabled) return allow
 
         val normalizedNumber = callDetails.handle
             ?.takeIf { it.scheme == "tel" }
@@ -93,11 +103,19 @@ class BlocFoneCallScreeningService : CallScreeningService() {
         )
 
         return when (decision) {
-            ScreeningDecision.ALLOW -> CallResponse.Builder().build()
-            ScreeningDecision.REJECT -> CallResponse.Builder()
-                .setDisallowCall(true)
-                .setRejectCall(true)
-                .build()
+            ScreeningDecision.ALLOW -> allow
+            ScreeningDecision.REJECT -> Evaluation(
+                response = CallResponse.Builder()
+                    .setDisallowCall(true)
+                    .setRejectCall(true)
+                    .build(),
+                blocked = BlockedCallEntry(
+                    id = java.util.UUID.randomUUID().toString(),
+                    number = normalizedNumber,
+                    timestampMillis = System.currentTimeMillis(),
+                    mode = rules.mode,
+                ),
+            )
         }
     }
 
